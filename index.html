@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>SKYBOUND — Flight Arcade</title>
+<style>
+:root{color-scheme:dark;--cyan:#6de7ff;--gold:#ffc86b}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#061329;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#fff}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none;padding:18px;display:flex;flex-direction:column;justify-content:space-between}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.brand{font-weight:900;letter-spacing:.18em;font-size:13px;color:var(--cyan);text-shadow:0 0 18px #4adfff88}
+.stats{display:flex;gap:9px}.pill{background:#07182ccc;border:1px solid #8cecff44;border-radius:12px;padding:8px 11px;min-width:76px;text-align:center;backdrop-filter:blur(8px)}
+.pill small{display:block;color:#9db8cf;font-size:9px;letter-spacing:.13em}.pill b{font-size:16px}
+.bottom{display:flex;justify-content:space-between;align-items:end;gap:14px}
+.hint{color:#b8d0e5;font-size:12px;text-shadow:0 2px 8px #000}
+#overlay{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,#03112688,#020817cc);padding:22px}
+.panel{width:min(490px,100%);padding:28px;border:1px solid #7eeaff66;border-radius:22px;background:linear-gradient(145deg,#102c4aee,#07152aef);box-shadow:0 24px 90px #0009;text-align:center}
+h1{font-size:clamp(34px,9vw,58px);line-height:.95;margin:5px 0 12px;letter-spacing:.08em}
+.kicker{color:var(--cyan);font-weight:800;letter-spacing:.22em;font-size:11px}
+p{color:#b9cee0;line-height:1.55;font-size:14px}
+button{pointer-events:auto;border:0;border-radius:12px;background:linear-gradient(90deg,#5ce3ff,#86f4d1);color:#062039;font-weight:900;letter-spacing:.12em;padding:15px 24px;font-size:13px;cursor:pointer;box-shadow:0 8px 28px #50dfff44}
+#overlay.hidden{display:none}
+.touch{position:fixed;bottom:25px;left:22px;right:22px;display:none;justify-content:space-between;pointer-events:none}
+.touch button{pointer-events:auto;width:62px;height:62px;padding:0;border-radius:50%;background:#0a254dcc;color:white;border:1px solid #7eeaff88;font-size:22px}
+@media(pointer:coarse){.touch{display:flex}.hint{max-width:45%}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="top">
+  <div><div class="brand">✦ SKYBOUND / FLIGHT ARCADE</div><div style="font-size:10px;color:#8daec8;margin-top:4px;letter-spacing:.12em">SECTOR 07 · CLOUD FRONTIER</div></div>
+  <div class="stats">
+   <div class="pill"><small>SCORE</small><b id="score">00000</b></div>
+   <div class="pill"><small>ALTITUDE</small><b id="alt">1200</b></div>
+   <div class="pill"><small>HULL</small><b id="hull">100%</b></div>
+  </div>
+ </div>
+ <div class="bottom"><div class="hint">A / D or ← / → to steer · W / S or ↑ / ↓ to climb / dive<br>Collect rings · avoid storm mines · survive the flight</div><div class="hint">BEST <b id="best">00000</b></div></div>
+</div>
+<div class="touch"><button id="left">◀</button><button id="up">▲</button><button id="down">▼</button><button id="right">▶</button></div>
+<div id="overlay"><div class="panel">
+ <div class="kicker">INDEPENDENT FLIGHT CHALLENGE</div><h1>SKY<br>BOUND</h1>
+ <p>Thread the clouds, fly through luminous gates and dodge the storm debris. A fast, atmospheric arcade flight challenge built for desktop and mobile.</p>
+ <p><b>Flight controls</b><br>Keyboard: WASD / Arrow keys<br>Touch: on-screen flight controls</p>
+ <button id="start">START FLIGHT</button>
+ <div style="margin-top:16px;color:#7395b2;font-size:10px;letter-spacing:.12em">NO INSTALL · RUNS OFFLINE · PERSONAL BEST SAVED LOCALLY</div>
+ </div></div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+const $=id=>document.getElementById(id);
+let W,H,dpr,playing=false,score=0,hull=100,alt=1200,speed=1,px=0,py=0,tilt=0,objects=[],clouds=[],particles=[],last=0,spawn=0,best=+(localStorage.skyboundBest||0),keys={};
+$('best').textContent=String(best).padStart(5,'0');
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function reset(){score=0;hull=100;alt=1200;speed=1;px=0;py=0;tilt=0;objects=[];particles=[];clouds=[];for(let i=0;i<38;i++)clouds.push({x:Math.random()*W,y:Math.random()*H,z:Math.random()*.8+.2,r:30+Math.random()*95})}
+function start(){reset();playing=true;$('overlay').classList.add('hidden');last=performance.now();requestAnimationFrame(loop)}
+$('start').onclick=start;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();if(!playing&&e.key==='Enter')start()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function bind(id,key){let b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[key]=false))}
+bind('left','a');bind('right','d');bind('up','w');bind('down','s');
+function rand(a,b){return a+Math.random()*(b-a)}
+function spawnObj(){let ring=Math.random()>.34;objects.push({type:ring?'ring':'mine',x:rand(-.85,.85),y:rand(-.55,.55),z:1.2,r:ring?rand(22,32):rand(13,21),rot:rand(0,6.28),hit:false})}
+function burst(x,y,color){for(let i=0;i<14;i++)particles.push({x,y,vx:rand(-3,3),vy:rand(-3,3),life:1,color})}
+function drawSky(t){
+ let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#07152e');g.addColorStop(.48,'#1b5981');g.addColorStop(1,'#f0a66d');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ let sun=ctx.createRadialGradient(W*.73,H*.24,2,W*.73,H*.24,H*.3);sun.addColorStop(0,'#fff6cf');sun.addColorStop(.15,'#ffd99b88');sun.addColorStop(1,'#ffb66b00');ctx.fillStyle=sun;ctx.fillRect(0,0,W,H);
+ // distant layered mountain/cloud horizon
+ for(let layer=0;layer<3;layer++){ctx.beginPath();let y=H*(.64+layer*.095);ctx.moveTo(0,H);for(let x=0;x<=W+20;x+=20){let yy=y+Math.sin(x*.008+layer*2+t*.00008)*22+Math.sin(x*.021+layer)*10;ctx.lineTo(x,yy)}ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle=['#315b78','#24435f','#142b49'][layer];ctx.fill()}
+ clouds.forEach(o=>{o.y+=.18*o.z*speed;if(o.y>H+100){o.y=-100;o.x=Math.random()*W}ctx.globalAlpha=.12+o.z*.16;ctx.fillStyle='#d8f4ff';ctx.beginPath();ctx.ellipse(o.x,o.y,o.r,o.r*.32,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1});
+}
+function project(o){let z=Math.max(.08,o.z);return {x:W/2+o.x*W*.52/z-px*W*.23/z,y:H*.47+o.y*H*.48/z+py*H*.17/z,s:1/z}}
+function drawPlane(){
+ let x=W/2+px*W*.22,y=H*.76+py*H*.12;
+ ctx.save();ctx.translate(x,y);ctx.rotate(tilt*.32);
+ ctx.shadowColor='#53eaff';ctx.shadowBlur=22;
+ ctx.fillStyle='#d9f6ff';ctx.beginPath();ctx.moveTo(0,-38);ctx.lineTo(11,10);ctx.lineTo(57,27);ctx.lineTo(55,35);ctx.lineTo(8,28);ctx.lineTo(5,47);ctx.lineTo(19,55);ctx.lineTo(18,61);ctx.lineTo(0,55);ctx.lineTo(-18,61);ctx.lineTo(-19,55);ctx.lineTo(-5,47);ctx.lineTo(-8,28);ctx.lineTo(-55,35);ctx.lineTo(-57,27);ctx.lineTo(-11,10);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#48c9ef';ctx.beginPath();ctx.moveTo(0,-31);ctx.lineTo(5,18);ctx.lineTo(0,36);ctx.lineTo(-5,18);ctx.closePath();ctx.fill();
+ ctx.restore();
+}
+function drawObjects(dt){
+ for(let i=objects.length-1;i>=0;i--){let o=objects[i];o.z-=dt*.00028*speed; o.rot+=dt*.001;let p=project(o),r=o.r*p.s;
+ if(p.x<-100||p.x>W+100||p.y<-100||o.z<.11){objects.splice(i,1);continue}
+ ctx.save();ctx.translate(p.x,p.y);ctx.scale(Math.max(.2,p.s),Math.max(.2,p.s));
+ if(o.type==='ring'){
+  ctx.rotate(o.rot);ctx.shadowColor='#70f7ff';ctx.shadowBlur=18;ctx.strokeStyle='#75f3ff';ctx.lineWidth=5;ctx.beginPath();ctx.ellipse(0,0,r,r*.72,0,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(0,0,r-5,(r-5)*.72,0,0,Math.PI*2);ctx.stroke();
+ }else{
+  ctx.rotate(o.rot);ctx.shadowColor='#ff6a55';ctx.shadowBlur=14;let grad=ctx.createRadialGradient(-r*.3,-r*.3,2,0,0,r);grad.addColorStop(0,'#ffe2a5');grad.addColorStop(.4,'#d86d54');grad.addColorStop(1,'#4a273e');ctx.fillStyle=grad;ctx.beginPath();ctx.moveTo(-r*.8,-r*.5);ctx.lineTo(r*.5,-r);ctx.lineTo(r,r*.1);ctx.lineTo(r*.25,r*.9);ctx.lineTo(-r,r*.5);ctx.closePath();ctx.fill();
+ }
+ ctx.restore();
+ // collision window
+ if(o.z<.24&&!o.hit&&Math.abs(p.x-(W/2+px*W*.22))<r+24&&Math.abs(p.y-(H*.76+py*H*.12))<r+24){
+  o.hit=true;if(o.type==='ring'){score+=250;burst(p.x,p.y,'#8ffaff')}else{hull=Math.max(0,hull-25);burst(p.x,p.y,'#ff785e')}
+ }
+ }
+}
+function loop(t){if(!playing)return;let dt=Math.min(34,t-last);last=t;
+ let dx=(keys.a||keys.arrowleft?-1:0)+(keys.d||keys.arrowright?1:0),dy=(keys.w||keys.arrowup?-1:0)+(keys.s||keys.arrowdown?1:0);
+ px=Math.max(-1,Math.min(1,px+dx*dt*.0025));py=Math.max(-1,Math.min(1,py+dy*dt*.002));tilt+=(dx-tilt)*.12;
+ speed=Math.min(1.6,speed+dt*.00001);alt=Math.max(200,alt-dt*.025);
+ drawSky(t);spawn+=dt;if(spawn>Math.max(360,850/speed)){spawn=0;spawnObj()}
+ drawObjects(dt);drawPlane();
+ particles.forEach((p,i)=>{p.x+=p.vx;p.y+=p.vy;p.life-=dt*.0015;ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,3,3);ctx.globalAlpha=1;if(p.life<=0)particles.splice(i,1)});
+ score+=Math.floor(dt*.012*speed);$('score').textContent=String(score).padStart(5,'0');$('alt').textContent=Math.round(alt);$('hull').textContent=hull+'%';
+ if(hull<=0){finish();return}requestAnimationFrame(loop)}
+function finish(){playing=false;best=Math.max(best,score);localStorage.skyboundBest=best;$('best').textContent=String(best).padStart(5,'0');$('overlay').classList.remove('hidden');$('overlay').querySelector('h1').innerHTML='FLIGHT<br>OVER';$('overlay').querySelector('p').innerHTML=`Final score: <b>${score}</b><br>Best score: <b>${best}</b><br>Tap below to launch another sortie.`;$('start').textContent='FLY AGAIN'}
+})();
+</script>
+</body>
+</html>
